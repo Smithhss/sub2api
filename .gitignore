@@ -136,3 +136,11 @@ docs/*
 frontend/coverage/
 aicodex
 output/
+
+# ===================
+# 本地部署运行时数据（不提交）
+# ===================
+deploy/data/
+deploy/postgres_data/
+deploy/redis_data/
+frontend/.pnpm-store/
