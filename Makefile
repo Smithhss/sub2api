@@ -1,4 +1,8 @@
 .PHONY: build build-backend build-frontend build-datamanagementd test test-backend test-frontend test-frontend-critical test-datamanagementd secret-scan
+.PHONY: dev dev-stop docker-up docker-down switch-dev switch-docker status help
+
+DEPLOY_DIR := deploy
+ENV_FILE   := $(DEPLOY_DIR)/.env
 
 FRONTEND_CRITICAL_VITEST := \
 	src/views/auth/__tests__/LinuxDoCallbackView.spec.ts \
@@ -42,3 +46,72 @@ test-datamanagementd:
 
 secret-scan:
 	@python3 tools/secret_scan.py
+
+# ============================================================
+# 开发模式管理
+# ============================================================
+
+# 本地开发模式：仅启动数据库容器
+# 启动后在两个新终端运行后端和前端
+dev:
+	docker compose -f $(DEPLOY_DIR)/docker-compose.localdev.yml --env-file $(ENV_FILE) up -d
+	@echo ""
+	@echo "=== 数据库已启动，请在两个新终端分别运行 ==="
+	@echo "  后端：  cd backend && ./server"
+	@echo "  前端：  cd frontend && pnpm dev"
+	@echo "  访问：  http://localhost:3000"
+
+# 停止本地开发环境（数据库 + 后端进程）
+dev-stop:
+	docker compose -f $(DEPLOY_DIR)/docker-compose.localdev.yml --env-file $(ENV_FILE) down
+	@pkill -f "backend/server" 2>/dev/null; true
+	@echo "本地开发环境已停止"
+
+# Docker 完整部署（重新构建镜像 + 启动）
+docker-up:
+	docker compose -f $(DEPLOY_DIR)/docker-compose.dev.yml --env-file $(ENV_FILE) up -d --build
+	@echo "Docker 部署完成，访问：http://localhost:8080"
+
+# 停止 Docker 部署
+docker-down:
+	docker compose -f $(DEPLOY_DIR)/docker-compose.dev.yml --env-file $(ENV_FILE) down
+	@echo "Docker 部署已停止"
+
+# 从 Docker 模式一键切换到本地开发模式
+switch-dev:
+	@docker compose -f $(DEPLOY_DIR)/docker-compose.dev.yml --env-file $(ENV_FILE) down 2>/dev/null; true
+	@$(MAKE) dev
+
+# 从本地开发模式一键切换到 Docker 部署模式
+switch-docker:
+	@docker compose -f $(DEPLOY_DIR)/docker-compose.localdev.yml --env-file $(ENV_FILE) down 2>/dev/null; true
+	@pkill -f "backend/server" 2>/dev/null; true
+	@$(MAKE) docker-up
+
+# 查看当前 sub2api 容器状态
+status:
+	@echo "=== 当前 sub2api 容器状态 ==="
+	@docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null | grep -E "sub2api|NAMES" || echo "  无运行中的容器"
+	@echo ""
+	@echo "=== 端口占用 ==="
+	@ss -tlnp 2>/dev/null | grep -E ":(3000|8080)" | awk '{print "  " $$0}' || echo "  3000/8080 均未占用"
+
+# 显示可用命令
+help:
+	@echo "Sub2API 开发管理命令："
+	@echo ""
+	@echo "  本地开发模式（改代码用这个）："
+	@echo "    make dev          启动数据库，提示如何启后端+前端"
+	@echo "    make dev-stop     停止本地开发环境"
+	@echo ""
+	@echo "  Docker 完整部署模式（演示/验证用）："
+	@echo "    make docker-up    构建镜像并启动所有容器"
+	@echo "    make docker-down  停止 Docker 部署"
+	@echo ""
+	@echo "  一键切换："
+	@echo "    make switch-dev     → 切换到本地开发模式"
+	@echo "    make switch-docker  → 切换到 Docker 部署模式"
+	@echo ""
+	@echo "  其他："
+	@echo "    make status       查看当前运行状态"
+	@echo "    make build        编译前后端"
